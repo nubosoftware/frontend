@@ -21,6 +21,8 @@ var logger = Common.logger;
 
 // entraIdToken is at most 16384 characters; the rest of the activation fields are small
 var MAX_BODY_BYTES = 64 * 1024;
+// a body that stops arriving for this long is dropped (408), so a request can't hang
+var BODY_IDLE_TIMEOUT_MS = 15 * 1000;
 
 var activateRule = parametersMap.rules.find(function(rule) {
     return rule.path === "/activate";
@@ -30,6 +32,9 @@ var bodyConstraints = activateRule.bodyConstraints;
 function sendBadRequest(req, res, reason) {
     logger.info(`Parameters validation failed for ${req.method} ${req.path()}, reason: ${reason}`);
     var errMessage = Common.customWebErrors["BadRequest"] || "Bad request";
+    if (res.headersSent) {
+        return;
+    }
     res.send(400, errMessage, {
         "Content-Type": "text/plain",
         "Transfer-Encoding": ""
@@ -122,12 +127,24 @@ function func(req, res, next) {
     var chunks = [];
     var size = 0;
     var done = false;
+    var idleTimer = null;
+
+    function armIdleTimer() {
+        if (idleTimer) {
+            clearTimeout(idleTimer);
+        }
+        idleTimer = setTimeout(onIdleTimeout, BODY_IDLE_TIMEOUT_MS);
+    }
 
     function finish(fn) {
         if (done) {
             return;
         }
         done = true;
+        if (idleTimer) {
+            clearTimeout(idleTimer);
+            idleTimer = null;
+        }
         req.removeListener('data', onData);
         req.removeListener('end', onEnd);
         // the 'error' listener stays: an unhandled stream error would crash the process
@@ -135,6 +152,7 @@ function func(req, res, next) {
     }
 
     function onData(chunk) {
+        armIdleTimer();
         size += chunk.length;
         if (size > MAX_BODY_BYTES) {
             chunks = [];
@@ -148,11 +166,37 @@ function func(req, res, next) {
         chunks.push(chunk);
     }
 
-    function onError() {
+    // end the response and drop the connection: the body can no longer be read
+    function abort(status, message, logLine) {
         chunks = [];
         finish(function() {
-            logger.info(`Request body read error for ${req.method} ${req.path()}`);
+            logger.info(logLine);
+            if (!res.headersSent) {
+                res.header('Connection', 'close');
+                res.send(status, message, {
+                    "Content-Type": "text/plain",
+                    "Transfer-Encoding": ""
+                });
+            }
+            res.once('finish', function() {
+                req.destroy();
+            });
+            if (res.writableFinished) {
+                req.destroy();
+            }
         });
+    }
+
+    function onError() {
+        // no error text: it is not needed and must not risk quoting body bytes
+        abort(400, Common.customWebErrors["BadRequest"] || "Bad request",
+            `Request body read error for ${req.method} ${req.path()}`);
+    }
+
+    function onIdleTimeout() {
+        idleTimer = null;
+        abort(408, "Request Timeout",
+            `Request body read timed out for ${req.method} ${req.path()} after ${BODY_IDLE_TIMEOUT_MS / 1000} s`);
     }
 
     function onEnd() {
@@ -177,6 +221,7 @@ function func(req, res, next) {
     req.on('data', onData);
     req.on('end', onEnd);
     req.on('error', onError);
+    armIdleTimer();
     req.resume();
 }
 
@@ -186,5 +231,6 @@ module.exports = {
     parseBody: parseBody,
     checkParams: checkParams,
     logFieldName: logFieldName,
-    MAX_BODY_BYTES: MAX_BODY_BYTES
+    MAX_BODY_BYTES: MAX_BODY_BYTES,
+    BODY_IDLE_TIMEOUT_MS: BODY_IDLE_TIMEOUT_MS
 };

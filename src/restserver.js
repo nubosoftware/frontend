@@ -489,6 +489,15 @@ function isActivatePath(pathname) {
 }
 
 function sendParametersBadRequest(req, res, next, checkRes) {
+    logParametersFailure(req, checkRes);
+    const errMessage = Common.customWebErrors["BadRequest"] || "Bad request";
+    res.send(400, errMessage, {
+        "Content-Type": "text/plain",
+        "Transfer-Encoding": ""
+    });
+}
+
+function logParametersFailure(req, checkRes) {
     var pathname = url.parse(req.url).pathname;
     if (isActivatePath(pathname)) {
         // may carry an Entra ID token (POST body, or a rejected query): log the path and the
@@ -501,18 +510,19 @@ function sendParametersBadRequest(req, res, next, checkRes) {
     } else {
         logger.info(`Parameters validation failed for ${internalRequests.redactUrl(req.url)}, reason: ${JSON.stringify(checkRes)}`);
     }
-    const errMessage = Common.customWebErrors["BadRequest"] || "Bad request";
-    res.send(400, errMessage, {
-        "Content-Type": "text/plain",
-        "Transfer-Encoding": ""
-    });
 }
 
 // GET /activate requires email, deviceid and signature (the shared /activate whitelist has them
-// optional because POST /activate carries them in the body)
+// optional because POST /activate carries them in the body). Like the filter, permitted mode
+// (parametersMapPermittedMode) only logs the failure and lets the request through.
 function checkActivateGetParams(req, res, next) {
     var checkRes = validate(req.query || {}, parametersMap.activateGetRequiredConstraints);
     if (checkRes) {
+        if (Common.parametersMapPermittedMode) {
+            logParametersFailure(req, checkRes);
+            next();
+            return;
+        }
         sendParametersBadRequest(req, res, next, checkRes);
         return;
     }

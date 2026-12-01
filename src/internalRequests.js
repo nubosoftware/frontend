@@ -119,8 +119,44 @@ function getStreamsFile(req, res, next) {
     return;
 }
 
+/**
+ * Return the URL with the value of any entraIdToken query parameter replaced, for logs.
+ * An Entra ID token is accepted only in a POST /activate body; one sent in a URL is rejected,
+ * but must never reach a log either.
+ * @param {string} reqUrl
+ * @returns {string}
+ */
+function redactUrl(reqUrl) {
+    const str = String(reqUrl || '');
+    const qIdx = str.indexOf('?');
+    if (qIdx === -1) {
+        return str;
+    }
+    const pairs = str.substring(qIdx + 1).split('&').map(function(pair) {
+        const eqIdx = pair.indexOf('=');
+        const rawKey = eqIdx === -1 ? pair : pair.substring(0, eqIdx);
+        let key;
+        try {
+            key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
+        } catch (e) {
+            key = rawKey;
+        }
+        if (key.trim().toLowerCase() === 'entraidtoken') {
+            return rawKey + '=[redacted]';
+        }
+        return pair;
+    });
+    return str.substring(0, qIdx + 1) + pairs.join('&');
+}
+
 //pipe upload file to backend server
+// (restify handler: keep the arity at 3, restify skips handlers with 4 parameters)
 function forwardRequest(req, res, next) {
+    forwardRequestBody(req, res);
+}
+
+// body (optional Buffer): an already-read request body to send instead of piping req
+function forwardRequestBody(req, res, body) {
 
     //logger.info("forwardRequest. method: "+req.method+", url: "+req.url+", req.realIP: "+req.realIP);
     req.pause();
@@ -131,6 +167,10 @@ function forwardRequest(req, res, next) {
     _.extend(options, getOptions());
     _.extend(options.headers, req.headers);
     options.headers['x-client-ip'] = req.realIP;
+    if (body) {
+        delete options.headers['transfer-encoding'];
+        options.headers['content-length'] = body.length;
+    }
 
     var request;
     if (options.isSSL) request = nodeHttps.request;
@@ -145,8 +185,12 @@ function forwardRequest(req, res, next) {
         serverResponse.resume();
         auditLogger(req,res,undefined,undefined);
     });
-    req.pipe(connector);
-    req.resume();
+    if (body) {
+        connector.end(body);
+    } else {
+        req.pipe(connector);
+        req.resume();
+    }
     connector.on('error', function(err) {
         logger.error("forwardRequest error: "+err);
         res.writeHead(503, {
@@ -204,7 +248,7 @@ function auditLogger(req, res, route, error) {
         const userAgent = req.headers['user-agent'] || "- ";
         const contentLength = res.getHeader('Content-Length') || "-";
         const routepath = route ? route.path : "-";
-        const msg = `${req.realIP} ${req.method} ${req.url} ${res.statusCode} ${contentLength} ${userAgent} ${error ? error: '-'}`;
+        const msg = `${req.realIP} ${req.method} ${redactUrl(req.url)} ${res.statusCode} ${contentLength} ${userAgent} ${error ? error: '-'}`;
         //console.log(`auditLogger: ${msg}`);
         Common.accessLogger.info(msg);
     } catch (err) {
@@ -212,7 +256,13 @@ function auditLogger(req, res, route, error) {
     }
 }
 
+// (restify handler: keep the arity at 3, restify skips handlers with 4 parameters)
 function checkServerAndForwardGetRequest(req, res, next) {
+    checkServerAndForwardRequest(req, res);
+}
+
+// body (optional Buffer): an already-read request body to forward (see forwardRequestBody)
+function checkServerAndForwardRequest(req, res, body) {
 
     var options = getOptions();
     options.path = '/checkStatus';
@@ -243,7 +293,7 @@ function checkServerAndForwardGetRequest(req, res, next) {
             res.send(response);
             return;
         } else if (resObjData.status === Common.STATUS_OK) {
-            forwardRequest(req, res, next);
+            forwardRequestBody(req, res, body);
             return;
         } else {
             logger.error("checkServerAndForwardGetRequest: unknown status " + resObjData.status);
@@ -676,6 +726,9 @@ module.exports = {
     forwardActivationLink: forwardActivationLink,
     forwardResetPasscodeLink: forwardResetPasscodeLink,
     checkServerAndForwardGetRequest: checkServerAndForwardGetRequest,
+    // (req, res, body): checkStatus, then forward an already-read body (POST /activate)
+    checkServerAndForwardRequest,
+    redactUrl,
     registerFrontEnd: registerFrontEnd,
     refreshFrontEndTTL: refreshFrontEndTTL,
     unregisterFrontEnd: unregisterFrontEnd,

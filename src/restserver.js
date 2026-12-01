@@ -23,8 +23,10 @@ var internalRequests;
 var checkStreamFile;
 var filterModule;
 var parametersMap;
+var activatePost;
 var mgmtPublicRegistration;
 var guacHandler;
+const validate = require('validate.js');
 const guacTunnel = require('./guacTunnel');
 const GuacGateway = require('./guacGateway');
 const guacWebSocketGateway = require ('./guacWebSocketGateway');
@@ -341,17 +343,20 @@ var mainFunction = function(err, firstTimeLoad) {
             var permittedMode = Common.parametersMapPermittedMode ? Common.parametersMapPermittedMode : false;
 
             var filterOpts = {
-                loge: logger.error,
+                // the filter logs req.url and the failing parameter names: never let an
+                // entraIdToken reach the log. For /activate, sendParametersBadRequest logs a
+                // safe line instead.
+                loge: function(msg) {
+                    msg = String(msg);
+                    var m = /^url (\S+) cannot/.exec(msg);
+                    if (m && isActivatePath(url.parse(m[1]).pathname)) {
+                        return;
+                    }
+                    logger.error(msg.replace(/\S*\?\S*/g, internalRequests.redactUrl));
+                },
                 mode: filterModule.mode.URL,
                 permittedMode: permittedMode,
-                badRequestHandler: function(req, res, next,checkRes) {
-                    logger.info(`Parameters validation failed for ${req.url}, reason: ${JSON.stringify(checkRes)}`);
-                    const errMessage = Common.customWebErrors["BadRequest"] || "Bad request";
-                    res.send(400, errMessage, {
-                        "Content-Type": "text/plain",
-                        "Transfer-Encoding": ""
-                    });
-                }
+                badRequestHandler: sendParametersBadRequest
             };
             const validate = require('validate.js');
             filterObj = new filterModule.filter(parametersMap.rules, filterOpts,validate);
@@ -479,6 +484,41 @@ function yescache(req, res, next) {
     next();
 }
 
+function isActivatePath(pathname) {
+    return require('path').posix.resolve(pathname || '/') === '/activate';
+}
+
+function sendParametersBadRequest(req, res, next, checkRes) {
+    var pathname = url.parse(req.url).pathname;
+    if (isActivatePath(pathname)) {
+        // may carry an Entra ID token (POST body, or a rejected query): log the path and the
+        // failing whitelisted field names only. Names of non-whitelisted fields are client
+        // text, so they are not logged.
+        var fields = (checkRes && typeof checkRes === 'object') ? Object.keys(checkRes).filter(function(name) {
+            return parametersMap.activateRuleFields.indexOf(name) !== -1;
+        }).map(activatePost.logFieldName) : [];
+        logger.info(`Parameters validation failed for ${req.method} ${pathname}, fields: ${fields.join(', ') || '-'}`);
+    } else {
+        logger.info(`Parameters validation failed for ${internalRequests.redactUrl(req.url)}, reason: ${JSON.stringify(checkRes)}`);
+    }
+    const errMessage = Common.customWebErrors["BadRequest"] || "Bad request";
+    res.send(400, errMessage, {
+        "Content-Type": "text/plain",
+        "Transfer-Encoding": ""
+    });
+}
+
+// GET /activate requires email, deviceid and signature (the shared /activate whitelist has them
+// optional because POST /activate carries them in the body)
+function checkActivateGetParams(req, res, next) {
+    var checkRes = validate(req.query || {}, parametersMap.activateGetRequiredConstraints);
+    if (checkRes) {
+        sendParametersBadRequest(req, res, next, checkRes);
+        return;
+    }
+    next();
+}
+
 //wrapper for old client
 function filterObjUseHandlerWrapper(req, res, next) {
     var urlObj = url.parse(req.url);
@@ -574,7 +614,9 @@ function buildServerObject(server,listenOptions) {
         server.get('/checkBiometric', internalRequests.forwardGetRequest);
         server.get('/setPasscode', internalRequests.forwardGetRequest);
         server.get('/resetPasscode', internalRequests.forwardGetRequest);
-        server.get('/activate', internalRequests.checkServerAndForwardGetRequest);
+        server.get('/activate', checkActivateGetParams, internalRequests.checkServerAndForwardGetRequest);
+        // Microsoft Entra ID app sign-in: entraIdToken only in the POST body (never in a URL)
+        server.post('/activate', activatePost.func);
         server.get('/validate', internalRequests.checkServerAndForwardGetRequest);
         server.post('/validate', internalRequests.forwardPostRequest);
         server.get('/notificationPolling', internalRequests.forwardGetRequest);
@@ -822,7 +864,7 @@ function buildServerObject(server,listenOptions) {
 
 
     server.on('restifyError', function (req, res, err, callback) {
-        logger.info(`restifyError: ${req.url}, err: ${err}`);
+        logger.info(`restifyError: ${internalRequests.redactUrl(req.url)}, err: ${err}`);
 
         res.header('Content-Type', 'text/plain');
 
@@ -852,6 +894,7 @@ function loadRequires() {
     internalRequests = require('./internalRequests.js');
     filterModule = require('@nubosoftware/permission-parser');
     parametersMap = require("./parameters-map.js");
+    activatePost = require("./activatePost.js");
     mgmtPublicRegistration = require("./mgmtPublicRegistration.js");
     checkStreamFile = require('./checkStreamFile.js');
 }

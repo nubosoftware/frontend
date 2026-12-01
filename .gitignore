@@ -26,3 +26,18 @@ nubo-desktop-client/
 html/admin/
 html/desktop/
 
+
+# Local-only files on dev machines (keys, certs, build outputs, scratch); never commit
+cosign.key
+cosign.pub
+cert/
+dist/
+plugins/
+sbom.cdx.json
+startSessParams.txt
+version.txt
+Settings.json.example
+SSL-MultiDomain-README.md
+docker_build/Dockerfile-alpine
+docker_build/Dockerfile-bak
+docker_build/Dockerfile-ubuntu

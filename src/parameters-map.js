@@ -16,10 +16,15 @@ var filter = {
         }
     }, {
         "path": "/activate",
+        // Shared by GET (query) and POST (query; the body is checked by activatePost.js against
+        // bodyConstraints, set below). email, deviceid and signature are optional here because
+        // the filter cannot tell GET from POST; GET /activate still requires them
+        // (activateGetRequiredConstraints, checked by the GET route). entraIdToken is not allowed
+        // in the query (token only in a POST body).
         "constraints": {
             "sessionid": constraints.sessionIdConstrOptional,
-            "email": constraints.userNameConstrRequested,
-            "deviceid": constraints.deviceIdConstrRequested,
+            "email": constraints.userNameConstrOptional,
+            "deviceid": constraints.deviceIdConstrOptional,
             "imsi": {
                 "presence": false,
                 "format": "^[0-9a-zA-Z]+$|^$",
@@ -41,7 +46,7 @@ var filter = {
                     "within": [" ", "true", "false"]
                 }
             },
-            "signature": constraints.ExcludeSpecialCharactersRequested,
+            "signature": constraints.ExcludeSpecialCharactersOptional,
             "regid": {
                 "presence": false,
                 "format": "^[.a-zA-Z0-9_\\-():]+$|^$",
@@ -56,6 +61,15 @@ var filter = {
                 "length": {
                     "minimum": 0,
                     "maximum": 255
+                }
+            },
+            // client's public key for signed login tokens (PEM: base64, header/footer lines, newlines; or "null")
+            "public_key": {
+                "presence": false,
+                "format": "^[A-Za-z0-9+/=\\s-]*$",
+                "length": {
+                    "minimum": 0,
+                    "maximum": 8192
                 }
             },
             "playerVersion": constraints.playerVersionConstrOptional,
@@ -599,6 +613,30 @@ var filter = {
 
 
     ]
+};
+
+// POST /activate body (Microsoft Entra ID app sign-in): the /activate parameters plus
+// entraIdToken. Mirrors management's bodyConstraints for /activate.
+var activateRule = filter.rules.find(function(rule) {
+    return rule.path === "/activate";
+});
+activateRule.bodyConstraints = Object.assign({}, activateRule.constraints, {
+    "entraIdToken": {
+        "format": "^[A-Za-z0-9_\\-]+\\.[A-Za-z0-9_\\-]+\\.[A-Za-z0-9_\\-]*$",
+        "length": {
+            "maximum": 16384
+        }
+    }
+});
+
+// Names of the /activate fields (body whitelist), safe to log
+filter.activateRuleFields = Object.keys(activateRule.bodyConstraints);
+
+// Required on GET /activate (what the /activate whitelist required before POST /activate existed)
+filter.activateGetRequiredConstraints = {
+    "email": constraints.userNameConstrRequested,
+    "deviceid": constraints.deviceIdConstrRequested,
+    "signature": constraints.ExcludeSpecialCharactersRequested
 };
 
 module.exports = filter;

@@ -688,6 +688,9 @@ function buildServerObject(server,listenOptions) {
         server.put('/api/*', internalRequests.forwardPostRequest);
         server.del('/api/*', internalRequests.forwardPostRequest);
     }
+    // Entra in-session SSO CRL: public, binary (DER) answer from management; forwardRequest streams it through
+    server.get('/entra/crl/:file', internalRequests.forwardGetRequest);
+    server.head('/entra/crl/:file', internalRequests.forwardGetRequest);
     // video redirect plugin playback URLs are opened by the native player on client devices
     // (forwardRequest passes Range headers through and streams 206 responses)
     server.get('/api/plugin/nubo-video-redirect/v/*', internalRequests.forwardGetRequest);

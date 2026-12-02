@@ -588,6 +588,17 @@ var filter = {
         }
     },
     {
+        // Entra in-session SSO CRL (the file name is validated by management: ^[a-z0-9.-]+\.crl$)
+        "regex": true,
+        "path": "/entra/crl/.*",
+        "constraints": {
+        },
+        "headerConstraints": {
+        },
+        "bodyConstraints": {
+        }
+    },
+    {
         "regex": true,
         "path": "/plugins/.*",
         "constraints": {

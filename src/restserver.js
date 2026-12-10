@@ -752,7 +752,7 @@ function buildServerObject(server,listenOptions) {
     var isPermittedUrl = function(url) {
         var match;
         if (!listenOptions.api) {
-            match = url.match('^.*/html/admin/(.*)');
+            match = url.match('^.*/html/admin(-next)?/(.*)');
             if (match !== null) {
                 return false;
             }
@@ -807,6 +807,13 @@ function buildServerObject(server,listenOptions) {
 
     if (!Common.serveAdminInFrontend) {
         server.get("/html/admin/*", (req, res, next) => {
+            if (!isPermittedUrl(req.url)) {
+                sendNotPermitted(req, res, next);
+                return;
+            }
+            return internalRequests.forwardGetRequest(req,res,next);
+        } );
+        server.get("/html/admin-next/*", (req, res, next) => {
             if (!isPermittedUrl(req.url)) {
                 sendNotPermitted(req, res, next);
                 return;

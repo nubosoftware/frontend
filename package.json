@@ -1,6 +1,7 @@
 {
   "scripts": {
     "start": "node multithreadserver.js",
+    "test": "node --test test/*.test.js",
     "build": "rm -rf dist && node --max_old_space_size=10240 ./node_modules/webpack/bin/webpack.js --progress=profile --mode production"
   },
   "engines": {

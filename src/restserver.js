@@ -752,6 +752,7 @@ function buildServerObject(server,listenOptions) {
     var isPermittedUrl = function(url) {
         var match;
         if (!listenOptions.api) {
+            // (-next): the old preview path, redirected to /html/admin/ (still refused here on non-API listeners)
             match = url.match('^.*/html/admin(-next)?/(.*)');
             if (match !== null) {
                 return false;
@@ -813,13 +814,8 @@ function buildServerObject(server,listenOptions) {
             }
             return internalRequests.forwardGetRequest(req,res,next);
         } );
-        server.get("/html/admin-next/*", (req, res, next) => {
-            if (!isPermittedUrl(req.url)) {
-                sendNotPermitted(req, res, next);
-                return;
-            }
-            return internalRequests.forwardGetRequest(req,res,next);
-        } );
+        // the admin-next preview is gone (SysAid 13821 M6): old bookmarks go to /html/admin/ (#/... kept)
+        server.get("/html/admin-next/*", require('./adminRedirect.js').adminNextRedirect(isPermittedUrl, sendNotPermitted));
     }
 
     server.get("/html/desktop/*", (req, res, next) => {

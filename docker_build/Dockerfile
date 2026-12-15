@@ -56,6 +56,7 @@ RUN mkdir -p /etc/.nubo/ && \
 # copy files to target dir
 RUN mkdir -p ${TARGET_DIR}
 COPY package.json ${TARGET_DIR}/.
+COPY package-lock.json ${TARGET_DIR}/.
 COPY webpack.config.js ${TARGET_DIR}/.
 COPY buildWebClients.sh ${TARGET_DIR}/.
 ADD src ${TARGET_DIR}/src
@@ -75,8 +76,8 @@ WORKDIR ${TARGET_DIR}
 RUN echo "VERSION: ${BUILD_VER}" > version.txt
 RUN echo "BUILD_TIME: $(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> version.txt
 
-# prepare the module
-RUN npm install
+# prepare the module: exactly the committed lockfile, no install scripts (no native module is built in this image)
+RUN npm ci --ignore-scripts
 
 # build the dist folder
 RUN npm run build

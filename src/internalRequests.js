@@ -119,35 +119,8 @@ function getStreamsFile(req, res, next) {
     return;
 }
 
-/**
- * Return the URL with the value of any entraIdToken query parameter replaced, for logs.
- * An Entra ID token is accepted only in a POST /activate body; one sent in a URL is rejected,
- * but must never reach a log either.
- * @param {string} reqUrl
- * @returns {string}
- */
-function redactUrl(reqUrl) {
-    const str = String(reqUrl || '');
-    const qIdx = str.indexOf('?');
-    if (qIdx === -1) {
-        return str;
-    }
-    const pairs = str.substring(qIdx + 1).split('&').map(function(pair) {
-        const eqIdx = pair.indexOf('=');
-        const rawKey = eqIdx === -1 ? pair : pair.substring(0, eqIdx);
-        let key;
-        try {
-            key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
-        } catch (e) {
-            key = rawKey;
-        }
-        if (key.trim().toLowerCase() === 'entraidtoken') {
-            return rawKey + '=[redacted]';
-        }
-        return pair;
-    });
-    return str.substring(0, qIdx + 1) + pairs.join('&');
-}
+// log redaction of URLs (entraIdToken, adminLoginToken, signed recording video tokens): logRedact.js
+const { redactUrl } = require('./logRedact.js');
 
 //pipe upload file to backend server
 // (restify handler: keep the arity at 3, restify skips handlers with 4 parameters)

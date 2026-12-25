@@ -828,6 +828,9 @@ function buildServerObject(server,listenOptions) {
         return internalRequests.forwardGetRequest(req,res,next);
     } );
 
+    // the web portal (SysAid 13793): served by management, like the desktop web client
+    require('./portalRoutes.js').mountPortalRoutes(server, isPermittedUrl, sendNotPermitted, internalRequests.forwardGetRequest);
+
     server.get("/*", function(req, res, next) {
         if (!isPermittedUrl(req.url)) {
             sendNotPermitted(req, res, next);
